@@ -339,7 +339,8 @@ def test_get_taxonomy_context_assembles_rag_text_and_candidates():
         - get_taxonomy_context() is called
     THEN:
         - The neighbour's tag appears in the taxonomy candidates
-        - The neighbour's title/content appear in the RAG text context
+        - The neighbour's title/content do NOT appear in the RAG text context
+          (PIA issue 4: no text of other documents goes to the LLM)
     """
     tag = TagFactory.create(name="Bloodwork")
     neighbour = DocumentFactory.create(
@@ -360,8 +361,7 @@ def test_get_taxonomy_context_assembles_rag_text_and_candidates():
         candidates, context = get_taxonomy_context(document, user=None)
 
     assert candidates["tags"][0]["name"] == "Bloodwork"
-    assert "TITLE: Neighbour Title" in context
-    assert "Content of neighbour document" in context
+    assert context == ""
 
 
 @pytest.mark.django_db
@@ -374,11 +374,10 @@ def test_get_taxonomy_context_preserves_similarity_order_and_distinct_documents(
         - Two chunks belonging to the most similar document
         - A stale node whose document no longer exists
     WHEN:
-        - get_taxonomy_context() builds a two-document RAG context
+        - get_taxonomy_context() is called
     THEN:
-        - The two most similar distinct documents are used in ranked order
-        - The duplicate chunk does not consume a context slot
-        - The missing document does not consume a context slot
+        - Duplicate chunks and stale nodes do not break retrieval
+        - No document text is put in the context (PIA issue 4)
     """
     most_similar = DocumentFactory.create(
         created=datetime.date(2020, 1, 1),
@@ -429,10 +428,7 @@ def test_get_taxonomy_context_preserves_similarity_order_and_distinct_documents(
             max_docs=2,
         )
 
-    assert context == (
-        "TITLE: Most Similar\nMost similar content\n\n"
-        "TITLE: Second Most Similar\nSecond most similar content"
-    )
+    assert context == ""
 
 
 @pytest.mark.django_db
@@ -467,7 +463,7 @@ class TestClassifierEffectiveContent:
         WHEN:
             - The similar-document context is built
         THEN:
-            - It contains the newest version's content
+            - No text of the similar document is included (PIA issue 4)
         """
         similar = self._root_with_version()
         document = DocumentFactory(content="Some content")
@@ -481,7 +477,7 @@ class TestClassifierEffectiveContent:
         ):
             _candidates, context = get_taxonomy_context(document, user=None)
 
-        assert context == "TITLE: Statement\nlatest text"
+        assert context == ""
 
 
 @pytest.mark.django_db
@@ -613,7 +609,7 @@ class TestGetTaxonomyContextVisibility:
 
     @pytest.mark.django_db
     @override_settings(LLM_EMBEDDING_BACKEND="huggingface")
-    def test_skips_permission_lookup_when_no_user(
+    def test_no_user_is_limited_to_unowned_documents(
         self,
         mocker: pytest_mock.MockerFixture,
     ) -> None:
@@ -623,8 +619,8 @@ class TestGetTaxonomyContextVisibility:
         WHEN:
             - get_taxonomy_context() is called
         THEN:
-            - Permission lookup is skipped and no document_ids restriction is
-              passed to retrieve_similar_nodes()
+            - A missing user is NOT "no restriction" (PIA issue 4): the search
+              is limited to the documents permitted_document_ids(None) returns
         """
         document = DocumentFactory.create(content="Some content")
         mock_retrieve = mocker.patch(
@@ -633,12 +629,13 @@ class TestGetTaxonomyContextVisibility:
         )
         mock_permitted = mocker.patch(
             "paperless_ai.ai_classifier.permitted_document_ids",
+            return_value=[],
         )
 
         get_taxonomy_context(document, None)
 
-        mock_permitted.assert_not_called()
-        assert mock_retrieve.call_args.kwargs["document_ids"] is None
+        mock_permitted.assert_called_once_with(None)
+        assert mock_retrieve.call_args.kwargs["document_ids"] == []
 
     @pytest.mark.django_db
     @override_settings(LLM_EMBEDDING_BACKEND="huggingface")

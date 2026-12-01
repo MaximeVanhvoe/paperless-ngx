@@ -6,7 +6,6 @@ from django.contrib.auth.models import User
 from documents.models import Document
 from documents.permissions import permitted_document_ids
 from documents.permissions import user_is_unrestricted
-from documents.versioning import annotate_effective_content
 from paperless.config import AIConfig
 from paperless_ai.base_model import ClassificationSuggestions
 from paperless_ai.base_model import TaxonomyChoiceDict
@@ -59,7 +58,7 @@ def _fulltext_similar_documents(
     """
     from documents.search import get_backend
 
-    unrestricted = user_is_unrestricted(user)
+    unrestricted = bool(user) and user_is_unrestricted(user)
     search_user = None if unrestricted else user
     backend = get_backend()
     similar_ids = backend.more_like_this_ids(
@@ -191,21 +190,12 @@ def get_taxonomy_context(
     ai_config = AIConfig()
     try:
         if ai_config.llm_embedding_backend:
-            # None means "no restriction" to retrieve_similar_nodes. An
-            # unrestricted user (no user at all, or an active superuser -- see
-            # user_is_unrestricted) can see every document, so skip
-            # materializing every visible pk into a Python list and passing it
-            # through as an IN filter: for a large library that is a wasted
-            # quadratic scan in the vector store at best, and past ~32,763
-            # documents a hard sqlite3.OperationalError (SQLite's
-            # bound-parameter limit) at worst.
-            # permitted_document_ids() has its own superuser shortcut that would
-            # return every Document's id anyway, so this changes nothing about
-            # which documents are considered -- only how we get there.
+            # PIA issue 4: a missing owner must never mean "no restriction".
+            # Only an active superuser is unrestricted; ``None`` is limited to
+            # documents without an owner (permitted_document_ids(None)).
+            unrestricted = bool(user) and user_is_unrestricted(user)
             visible_document_ids = (
-                None
-                if user_is_unrestricted(user)
-                else list(permitted_document_ids(user))
+                None if unrestricted else list(permitted_document_ids(user))
             )
             nodes = retrieve_similar_nodes(
                 document,
@@ -224,21 +214,10 @@ def get_taxonomy_context(
 
         candidates = build_taxonomy_candidates(similar_documents, user)
 
-        # similar_documents is already ordered by descending weight; don't lose it.
-        similar_document_ids = [s["document_id"] for s in similar_documents]
-        similar_documents_by_id = annotate_effective_content(
-            Document.objects.all(),
-        ).in_bulk(similar_document_ids)
-        similar_docs = [
-            similar_documents_by_id[document_id]
-            for document_id in similar_document_ids
-            if document_id in similar_documents_by_id
-        ][:max_docs]
-        context_blocks = []
-        for similar in similar_docs:
-            text = (similar.get_effective_content() or "")[:1000]
-            title = similar.title or similar.filename or "Untitled"
-            context_blocks.append(f"TITLE: {title}\n{text}")
+        # PIA issue 4: neighbours only influence which existing tags,
+        # correspondents and document types are offered as candidates. Their
+        # titles and text are never put into the prompt for the LLM.
+        context = ""
     except Exception:
         logger.exception(
             "Failed to retrieve similar-document context for document %s; "
@@ -247,7 +226,7 @@ def get_taxonomy_context(
         )
         return empty_taxonomy_candidates(), ""
 
-    return candidates, "\n\n".join(context_blocks)
+    return candidates, context
 
 
 def parse_ai_response(raw: dict) -> ClassificationSuggestions:
