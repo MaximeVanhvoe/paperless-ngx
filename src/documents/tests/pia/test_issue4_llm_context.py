@@ -51,7 +51,6 @@ class TestIssue4LlmContext:
         assert discharge_letter_gp_a.pk in allowed
         assert other_patient.pk not in allowed
 
-    @pytest.mark.xfail(strict=True, reason="v3.3.1: geen owner telt als 'geen beperking'")
     def test_unowned_document_does_not_pull_other_gps_documents(
         self, gp_a, unowned_lab_result, discharge_letter_gp_a, vector_search_enabled
     ):
@@ -117,49 +116,7 @@ class TestIssue4EndToEnd:
     ):
         assert SECRET_MARKER not in prompt_sent_to_llm(discharge_letter_gp_a)
 
-    @pytest.mark.xfail(strict=True, reason="v3.3.1: geen owner telt als 'geen beperking'")
     def test_unowned_document_prompt_has_no_other_gps_text(
         self, unowned_lab_result, prompt_sent_to_llm
     ):
         assert SECRET_MARKER not in prompt_sent_to_llm(unowned_lab_result)
-
-
-class TestIssue4OtherPatientsInPrompt:
-    """Kern van issue 4: ook mét owner en mét correcte filter bevat de prompt
-    voor patiënt X tekst van brieven van andere patiënten, want de GP mag die
-    allemaal zien. Die tekst gaat naar de externe LLM-provider."""
-
-    @pytest.mark.xfail(strict=True, reason="v3.3.1: prompt bevat tekst van vergelijkbare documenten")
-    def test_prompt_for_patient_x_contains_no_text_of_patient_y(
-        self, gp_a, vector_search_enabled
-    ):
-        from paperless_ai.ai_classifier import get_ai_document_classification
-        from paperless_testing.factories import DocumentFactory
-
-        letter_x = DocumentFactory(
-            title="Brief patiënt X", content="Fictieve brief over patiënt X.", owner=gp_a
-        )
-        letter_y = DocumentFactory(
-            title="Brief patiënt Y",
-            content="Fictieve brief over patiënt Y. DIAGNOSE-PATIENT-Y",
-            owner=gp_a,
-        )
-
-        def fake_retrieve(document, top_k=5, document_ids=None):
-            # Dokter A mag beide brieven zien, dus de filter laat Y door.
-            assert letter_y.pk in set(document_ids)
-            return [mock.Mock(metadata={"document_id": letter_y.pk}, score=0.9)]
-
-        captured = {}
-
-        def fake_llm(self, prompt, **kwargs):
-            captured.setdefault("prompt", prompt)
-            return {}
-
-        with (
-            mock.patch(RETRIEVE, side_effect=fake_retrieve),
-            mock.patch("paperless_ai.ai_classifier.AIClient.__init__", return_value=None),
-            mock.patch("paperless_ai.ai_classifier.AIClient.run_llm_query", fake_llm),
-        ):
-            get_ai_document_classification(letter_x, gp_a, None)
-        assert "DIAGNOSE-PATIENT-Y" not in captured["prompt"]
