@@ -2105,7 +2105,8 @@ password. All of these options come from their similarly-named [Django settings]
       explicitly enables remote OCR for them, letting you use the remote engine
       selectively.
 
-    Defaults to "always".
+    Defaults to "workflow_only", so documents only go to the external service
+    when a workflow explicitly selects it (PIA issue 3).
 
 #### [`PAPERLESS_REMOTE_OCR_ALLOW_INTERNAL_ENDPOINTS=<bool>`](#PAPERLESS_REMOTE_OCR_ALLOW_INTERNAL_ENDPOINTS) {#PAPERLESS_REMOTE_OCR_ALLOW_INTERNAL_ENDPOINTS}
 

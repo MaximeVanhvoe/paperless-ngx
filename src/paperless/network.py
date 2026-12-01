@@ -90,6 +90,23 @@ def validate_outbound_http_url(
     return parsed
 
 
+def require_https_unless_internal(url: str) -> None:
+    """
+    Privacy rule (PIA issue 3): data sent to an external service must travel
+    over TLS. Plain http is only accepted when the host resolves exclusively
+    to non-public addresses (e.g. a local Ollama or an on-prem OCR service).
+    """
+    parsed = urlparse(url)
+    if parsed.scheme.lower() != "http":
+        return
+    if not parsed.hostname:
+        raise ValueError("Invalid URL scheme or hostname.")
+    if any(is_public_ip(ip) for ip in resolve_hostname_ips(parsed.hostname)):
+        raise ValueError(
+            "Unencrypted http is only allowed for internal addresses; use https.",
+        )
+
+
 def _rewrite_request_to_pinned_ip(
     request: httpx.Request,
     *,

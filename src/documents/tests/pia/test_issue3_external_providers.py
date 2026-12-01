@@ -30,7 +30,6 @@ class TestIssue3RemoteOcr:
     def test_without_azure_no_remote_engine_is_configured(self):
         assert RemoteOCRConfig().remote_ocr_engine is None
 
-    @pytest.mark.xfail(strict=True, reason="v3.3.1: PAPERLESS_REMOTE_OCR_MODE staat standaard op 'always'")
     @override_settings(**AZURE)
     def test_azure_is_not_used_for_every_document_by_default(self):
         assert RemoteOCRConfig().remote_ocr_by_default is False
@@ -47,7 +46,6 @@ class TestIssue3RemoteOcr:
         )
         assert response.status_code == 200, response.content
 
-    @pytest.mark.xfail(strict=True, reason="v3.3.1: validate_outbound_http_url laat http:// toe")
     def test_plain_http_endpoint_is_rejected(self, client_for, practice_manager):
         response = client_for(practice_manager).patch(
             "/api/config/1/",
@@ -76,7 +74,6 @@ class TestIssue3ExternalLlm:
             )
         assert response.status_code == 200, response.content
 
-    @pytest.mark.xfail(strict=True, reason="v3.3.1: validate_outbound_http_url laat http:// toe")
     def test_plain_http_llm_endpoint_is_rejected(
         self, client_for, practice_manager, settings
     ):
@@ -88,7 +85,10 @@ class TestIssue3ExternalLlm:
         )
         assert response.status_code == 400
 
-    @pytest.mark.xfail(strict=True, reason="v3.3.1: geen redactie voor de prompt")
+    @pytest.mark.xfail(
+        reason="PIA issue 3: identificerende gegevens (rijksregisternummer) gaan "
+        "ongewijzigd in de prompt naar de LLM",
+    )
     def test_prompt_does_not_contain_national_number(self, unowned_lab_result):
         from unittest import mock
 

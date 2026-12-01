@@ -20,6 +20,7 @@ from rest_framework import serializers
 from rest_framework.authtoken.serializers import AuthTokenSerializer
 
 from paperless.models import ApplicationConfiguration
+from paperless.network import require_https_unless_internal
 from paperless.network import validate_outbound_http_url
 from paperless.validators import reject_dangerous_svg
 from paperless.validators import validate_raster_image
@@ -331,6 +332,7 @@ class ApplicationConfigurationSerializer(
                 value,
                 allow_internal=settings.LLM_ALLOW_INTERNAL_ENDPOINTS,
             )
+            require_https_unless_internal(value)
         except ValueError as e:
             raise serializers.ValidationError(
                 f"Invalid LLM endpoint: {e.args[0]}, see logs for details",
@@ -349,6 +351,7 @@ class ApplicationConfigurationSerializer(
                 value,
                 allow_internal=settings.REMOTE_OCR_ALLOW_INTERNAL_ENDPOINTS,
             )
+            require_https_unless_internal(value)
         except ValueError as e:
             raise serializers.ValidationError(
                 f"Invalid remote OCR endpoint: {e.args[0]}, see logs for details",
