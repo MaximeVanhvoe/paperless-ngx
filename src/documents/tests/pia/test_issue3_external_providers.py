@@ -1,12 +1,13 @@
-"""PIA issue 3 (OCR-deel) - Scans gaan standaard naar een externe OCR-dienst.
+"""PIA issue 3 - Health data are sent to external OCR and LLM providers.
 
-Privacy-eis: documenten met gezondheidsgegevens gaan enkel naar een derde partij
-als dat per document bewust gekozen is, en over een versleutelde verbinding.
+Privacy requirement: documents with health data only go to a third party when
+that is a deliberate choice per document, and only over an encrypted connection.
 
-Bevinding: zodra Azure Document Intelligence geconfigureerd is, staat
-``remote_ocr_mode`` op ``always``: elke scan gaat naar Azure. De endpoint-validatie
-laat ook ``http://`` toe. LINDDUN: Data disclosure, Unawareness. AVG: art. 9, 28,
-32, hoofdstuk V.
+Finding: once Azure Document Intelligence is configured, ``remote_ocr_mode`` is
+``always``: every scan is sent to Azure. Endpoint validation also accepts
+``http://``, and the prompt for the external LLM contains identifiers unchanged.
+LINDDUN: Data disclosure, Unawareness and unintervenability.
+GDPR: Art. 9, 28, 32, Chapter V.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ AZURE = {
 
 
 class TestIssue3RemoteOcr:
-    # Controle: zonder Azure-configuratie gaat er niets naar buiten.
+    # Control: without an Azure configuration nothing leaves the practice.
     def test_without_azure_no_remote_engine_is_configured(self):
         assert RemoteOCRConfig().remote_ocr_engine is None
 
@@ -34,7 +35,7 @@ class TestIssue3RemoteOcr:
     def test_azure_is_not_used_for_every_document_by_default(self):
         assert RemoteOCRConfig().remote_ocr_by_default is False
 
-    # Controle: een https-endpoint wordt aanvaard (de validatie werkt dus wel).
+    # Control: an https endpoint is accepted (so the validation itself works).
     def test_https_endpoint_is_accepted(self, client_for, practice_manager):
         response = client_for(practice_manager).patch(
             "/api/config/1/",
@@ -58,11 +59,11 @@ class TestIssue3RemoteOcr:
         assert response.status_code == 400
 
 
-# --- LLM-deel van issue 3: documenttekst naar een externe LLM-provider -------
+# --- LLM part of issue 3: document text sent to an external LLM provider ----
 
 
 class TestIssue3ExternalLlm:
-    # Controle: een https-endpoint voor de LLM wordt aanvaard.
+    # Control: an https endpoint for the LLM is accepted.
     def test_https_llm_endpoint_is_accepted(self, client_for, practice_manager):
         from unittest import mock
 
@@ -86,8 +87,9 @@ class TestIssue3ExternalLlm:
         assert response.status_code == 400
 
     @pytest.mark.xfail(
-        reason="PIA issue 3: identificerende gegevens (rijksregisternummer) gaan "
-        "ongewijzigd in de prompt naar de LLM",
+        strict=True,
+        reason="PIA issue 3: identifying data (national register number) are sent "
+        "unchanged in the prompt to the LLM; masking is not implemented (residual risk)",
     )
     def test_prompt_does_not_contain_national_number(self, unowned_lab_result):
         from unittest import mock
